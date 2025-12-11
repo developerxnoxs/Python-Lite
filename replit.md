@@ -109,3 +109,9 @@ python main.py -c "let x = 10; print(x)"
 
 ## Recent Changes
 - 2024-12-11: Initial MVP release with lexer, parser, code generator, and CLI
+- All core features working: variables, functions, classes, control flow, data structures
+
+## Known Limitations (Future Enhancements)
+- `new` keyword is syntactic sugar (translates directly to class instantiation)
+- No type checking system (planned for future version)
+- REPL executes in shared namespace (use with caution)
