@@ -1,7 +1,7 @@
 """
 Parser for PyLite language - builds AST from tokens
 """
-from typing import List, Optional, Callable
+from typing import List, Optional, Callable, Union
 from .tokens import Token, TokenType
 from .ast_nodes import *
 
@@ -69,11 +69,19 @@ class Parser:
         if self.match(TokenType.EOF):
             return None
         
+        decorators = []
+        while self.match(TokenType.AT):
+            decorators.append(self.parse_decorator())
+            self.skip_newlines()
+        
         if self.match(TokenType.LET, TokenType.CONST):
             return self.parse_variable_declaration()
         
         if self.match(TokenType.FN):
-            return self.parse_function_declaration()
+            return self.parse_function_declaration(decorators)
+        
+        if self.match(TokenType.ASYNC):
+            return self.parse_async_function_declaration(decorators)
         
         if self.match(TokenType.RETURN):
             return self.parse_return_statement()
@@ -99,7 +107,7 @@ class Parser:
             return self.parse_print_statement()
         
         if self.match(TokenType.CLASS):
-            return self.parse_class_declaration()
+            return self.parse_class_declaration(decorators)
         
         if self.match(TokenType.IMPORT):
             return self.parse_import_statement()
@@ -113,7 +121,18 @@ class Parser:
         if self.match(TokenType.RAISE):
             return self.parse_raise_statement()
         
+        if self.match(TokenType.MATCH):
+            return self.parse_match_statement()
+        
+        if self.match(TokenType.WITH):
+            return self.parse_with_statement()
+        
         return self.parse_expression_or_assignment()
+    
+    def parse_decorator(self) -> Expression:
+        self.advance()
+        expr = self.parse_postfix()
+        return expr
     
     def parse_variable_declaration(self) -> VariableDeclaration:
         is_const = self.current_token.type == TokenType.CONST
@@ -134,23 +153,15 @@ class Parser:
             column=token.column
         )
     
-    def parse_function_declaration(self) -> FunctionDeclaration:
+    def parse_function_declaration(self, decorators: List[Expression] = None) -> FunctionDeclaration:
+        if decorators is None:
+            decorators = []
         token = self.advance()
         
         name_token = self.expect(TokenType.IDENTIFIER)
         self.expect(TokenType.LPAREN)
         
-        parameters = []
-        if not self.match(TokenType.RPAREN):
-            if self.match(TokenType.IDENTIFIER, TokenType.SELF):
-                param = self.advance()
-                parameters.append(param.value)
-            
-            while self.match(TokenType.COMMA):
-                self.advance()
-                if self.match(TokenType.IDENTIFIER, TokenType.SELF):
-                    param = self.advance()
-                    parameters.append(param.value)
+        parameters = self.parse_parameters()
         
         self.expect(TokenType.RPAREN)
         
@@ -168,9 +179,88 @@ class Parser:
             parameters=parameters,
             body=body,
             return_type=return_type,
+            decorators=decorators,
             line=token.line,
             column=token.column
         )
+    
+    def parse_async_function_declaration(self, decorators: List[Expression] = None) -> FunctionDeclaration:
+        if decorators is None:
+            decorators = []
+        token = self.advance()
+        self.expect(TokenType.FN)
+        
+        name_token = self.expect(TokenType.IDENTIFIER)
+        self.expect(TokenType.LPAREN)
+        
+        parameters = self.parse_parameters()
+        
+        self.expect(TokenType.RPAREN)
+        
+        return_type = None
+        if self.match(TokenType.ARROW):
+            self.advance()
+            return_type = self.expect(TokenType.IDENTIFIER).value
+        
+        self.expect(TokenType.LBRACE)
+        body = self.parse_block()
+        self.expect(TokenType.RBRACE)
+        
+        return FunctionDeclaration(
+            name=name_token.value,
+            parameters=parameters,
+            body=body,
+            return_type=return_type,
+            decorators=decorators,
+            is_async=True,
+            line=token.line,
+            column=token.column
+        )
+    
+    def parse_parameters(self) -> List[Union[str, Parameter]]:
+        parameters = []
+        
+        if self.match(TokenType.RPAREN):
+            return parameters
+        
+        param = self.parse_parameter()
+        parameters.append(param)
+        
+        while self.match(TokenType.COMMA):
+            self.advance()
+            if self.match(TokenType.RPAREN):
+                break
+            param = self.parse_parameter()
+            parameters.append(param)
+        
+        return parameters
+    
+    def parse_parameter(self) -> Union[str, Parameter]:
+        is_args = False
+        is_kwargs = False
+        
+        if self.match(TokenType.MULTIPLY):
+            self.advance()
+            if self.match(TokenType.MULTIPLY):
+                self.advance()
+                is_kwargs = True
+            else:
+                is_args = True
+        
+        if self.match(TokenType.IDENTIFIER, TokenType.SELF):
+            name_token = self.advance()
+            name = name_token.value
+            
+            default_value = None
+            if self.match(TokenType.ASSIGN):
+                self.advance()
+                default_value = self.parse_expression()
+            
+            if default_value is not None or is_args or is_kwargs:
+                return Parameter(name=name, default_value=default_value, is_args=is_args, is_kwargs=is_kwargs)
+            return name
+        
+        raise ParserError("Expected parameter name", self.current_token)
     
     def parse_block(self) -> List[Statement]:
         statements = []
@@ -279,7 +369,9 @@ class Parser:
         
         return PrintStatement(arguments=arguments, line=token.line, column=token.column)
     
-    def parse_class_declaration(self) -> ClassDeclaration:
+    def parse_class_declaration(self, decorators: List[Expression] = None) -> ClassDeclaration:
+        if decorators is None:
+            decorators = []
         token = self.advance()
         
         name_token = self.expect(TokenType.IDENTIFIER)
@@ -297,6 +389,7 @@ class Parser:
             name=name_token.value,
             parent=parent,
             body=body,
+            decorators=decorators,
             line=token.line,
             column=token.column
         )
@@ -360,24 +453,33 @@ class Parser:
         try_body = self.parse_block()
         self.expect(TokenType.RBRACE)
         
+        except_handlers = []
         self.skip_newlines()
-        self.expect(TokenType.EXCEPT)
         
-        except_type = None
-        except_var = None
-        
-        if self.match(TokenType.IDENTIFIER):
-            except_type = self.advance().value
-            if self.match(TokenType.AS):
-                self.advance()
-                except_var = self.expect(TokenType.IDENTIFIER).value
-        
-        self.expect(TokenType.LBRACE)
-        except_body = self.parse_block()
-        self.expect(TokenType.RBRACE)
+        while self.match(TokenType.EXCEPT):
+            self.advance()
+            
+            except_type = None
+            except_var = None
+            
+            if self.match(TokenType.IDENTIFIER):
+                except_type = self.advance().value
+                if self.match(TokenType.AS):
+                    self.advance()
+                    except_var = self.expect(TokenType.IDENTIFIER).value
+            
+            self.expect(TokenType.LBRACE)
+            except_body = self.parse_block()
+            self.expect(TokenType.RBRACE)
+            
+            except_handlers.append(ExceptHandler(
+                except_type=except_type,
+                except_var=except_var,
+                body=except_body
+            ))
+            self.skip_newlines()
         
         finally_body = []
-        self.skip_newlines()
         
         if self.match(TokenType.FINALLY):
             self.advance()
@@ -385,11 +487,22 @@ class Parser:
             finally_body = self.parse_block()
             self.expect(TokenType.RBRACE)
         
+        if except_handlers:
+            first_handler = except_handlers[0]
+            return TryStatement(
+                try_body=try_body,
+                except_handlers=except_handlers,
+                except_body=first_handler.body,
+                except_var=first_handler.except_var,
+                except_type=first_handler.except_type,
+                finally_body=finally_body,
+                line=token.line,
+                column=token.column
+            )
+        
         return TryStatement(
             try_body=try_body,
-            except_body=except_body,
-            except_var=except_var,
-            except_type=except_type,
+            except_handlers=except_handlers,
             finally_body=finally_body,
             line=token.line,
             column=token.column
@@ -403,6 +516,88 @@ class Parser:
             exception = self.parse_expression()
         
         return RaiseStatement(exception=exception, line=token.line, column=token.column)
+    
+    def parse_match_statement(self) -> MatchStatement:
+        token = self.advance()
+        
+        subject = self.parse_expression()
+        self.expect(TokenType.LBRACE)
+        self.skip_newlines()
+        
+        cases = []
+        
+        while self.match(TokenType.CASE, TokenType.DEFAULT):
+            if self.match(TokenType.DEFAULT):
+                self.advance()
+                self.expect(TokenType.LBRACE)
+                body = self.parse_block()
+                self.expect(TokenType.RBRACE)
+                cases.append(CaseClause(
+                    pattern=None,
+                    body=body,
+                    is_default=True
+                ))
+            else:
+                self.advance()
+                pattern = self.parse_expression()
+                
+                guard = None
+                if self.match(TokenType.IF):
+                    self.advance()
+                    guard = self.parse_expression()
+                
+                self.expect(TokenType.LBRACE)
+                body = self.parse_block()
+                self.expect(TokenType.RBRACE)
+                
+                cases.append(CaseClause(
+                    pattern=pattern,
+                    guard=guard,
+                    body=body,
+                    is_default=False
+                ))
+            self.skip_newlines()
+        
+        self.expect(TokenType.RBRACE)
+        
+        return MatchStatement(
+            subject=subject,
+            cases=cases,
+            line=token.line,
+            column=token.column
+        )
+    
+    def parse_with_statement(self) -> WithStatement:
+        token = self.advance()
+        
+        items = []
+        
+        context = self.parse_expression()
+        alias = None
+        if self.match(TokenType.AS):
+            self.advance()
+            alias = self.expect(TokenType.IDENTIFIER).value
+        items.append(WithItem(context=context, alias=alias))
+        
+        while self.match(TokenType.COMMA):
+            self.advance()
+            context = self.parse_expression()
+            alias = None
+            if self.match(TokenType.AS):
+                self.advance()
+                alias = self.expect(TokenType.IDENTIFIER).value
+            items.append(WithItem(context=context, alias=alias))
+        
+        self.expect(TokenType.LBRACE)
+        body = self.parse_block()
+        self.expect(TokenType.RBRACE)
+        
+        return WithStatement(
+            items=items,
+            body=body,
+            line=token.line,
+            column=token.column
+        )
     
     def parse_expression_or_assignment(self) -> Statement:
         expr = self.parse_expression()
@@ -422,6 +617,21 @@ class Parser:
         return ExpressionStatement(expression=expr, line=expr.line, column=expr.column)
     
     def parse_expression(self) -> Expression:
+        return self.parse_walrus_expression()
+    
+    def parse_walrus_expression(self) -> Expression:
+        if self.match(TokenType.IDENTIFIER):
+            if self.peek().type == TokenType.WALRUS:
+                name_token = self.advance()
+                self.advance()
+                value = self.parse_expression()
+                return WalrusExpression(
+                    name=name_token.value,
+                    value=value,
+                    line=name_token.line,
+                    column=name_token.column
+                )
+        
         return self.parse_ternary_expression()
     
     def parse_ternary_expression(self) -> Expression:
@@ -491,7 +701,7 @@ class Parser:
         left = self.parse_additive()
         
         while self.match(TokenType.EQ, TokenType.NEQ, TokenType.LT, TokenType.GT,
-                         TokenType.LTE, TokenType.GTE):
+                         TokenType.LTE, TokenType.GTE, TokenType.IN):
             op = self.advance()
             right = self.parse_additive()
             
@@ -501,7 +711,8 @@ class Parser:
                 '<': '<',
                 '>': '>',
                 '<=': '<=',
-                '>=': '>='
+                '>=': '>=',
+                'in': 'in'
             }
             
             left = BinaryOp(
@@ -573,6 +784,15 @@ class Parser:
                 column=op.column
             )
         
+        if self.match(TokenType.AWAIT):
+            op = self.advance()
+            operand = self.parse_unary()
+            return AwaitExpression(
+                expression=operand,
+                line=op.line,
+                column=op.column
+            )
+        
         return self.parse_postfix()
     
     def parse_postfix(self) -> Expression:
@@ -582,28 +802,71 @@ class Parser:
             if self.match(TokenType.LPAREN):
                 self.advance()
                 arguments = []
+                keyword_args = []
                 if not self.match(TokenType.RPAREN):
-                    arguments.append(self.parse_expression())
+                    arg = self.parse_argument()
+                    if isinstance(arg, tuple):
+                        keyword_args.append(arg)
+                    else:
+                        arguments.append(arg)
                     while self.match(TokenType.COMMA):
                         self.advance()
-                        arguments.append(self.parse_expression())
+                        if self.match(TokenType.RPAREN):
+                            break
+                        arg = self.parse_argument()
+                        if isinstance(arg, tuple):
+                            keyword_args.append(arg)
+                        else:
+                            arguments.append(arg)
                 self.expect(TokenType.RPAREN)
                 expr = FunctionCall(
                     callee=expr,
                     arguments=arguments,
+                    keyword_args=keyword_args,
                     line=expr.line,
                     column=expr.column
                 )
             elif self.match(TokenType.LBRACKET):
                 self.advance()
-                index = self.parse_expression()
+                
+                start = None
+                end = None
+                step = None
+                is_slice = False
+                
+                if not self.match(TokenType.COLON):
+                    start = self.parse_expression()
+                
+                if self.match(TokenType.COLON):
+                    is_slice = True
+                    self.advance()
+                    
+                    if not self.match(TokenType.COLON, TokenType.RBRACKET):
+                        end = self.parse_expression()
+                    
+                    if self.match(TokenType.COLON):
+                        self.advance()
+                        if not self.match(TokenType.RBRACKET):
+                            step = self.parse_expression()
+                
                 self.expect(TokenType.RBRACKET)
-                expr = IndexAccess(
-                    object=expr,
-                    index=index,
-                    line=expr.line,
-                    column=expr.column
-                )
+                
+                if is_slice:
+                    expr = SliceAccess(
+                        object=expr,
+                        start=start,
+                        end=end,
+                        step=step,
+                        line=expr.line,
+                        column=expr.column
+                    )
+                else:
+                    expr = IndexAccess(
+                        object=expr,
+                        index=start,
+                        line=expr.line,
+                        column=expr.column
+                    )
             elif self.match(TokenType.DOT):
                 self.advance()
                 member = self.expect(TokenType.IDENTIFIER)
@@ -617,6 +880,14 @@ class Parser:
                 break
         
         return expr
+    
+    def parse_argument(self):
+        if self.match(TokenType.IDENTIFIER) and self.peek().type == TokenType.ASSIGN:
+            name = self.advance().value
+            self.advance()
+            value = self.parse_expression()
+            return (name, value)
+        return self.parse_expression()
     
     def parse_primary(self) -> Expression:
         token = self.current_token
@@ -632,6 +903,10 @@ class Parser:
         if self.match(TokenType.STRING):
             self.advance()
             return StringLiteral(value=token.value, line=token.line, column=token.column)
+        
+        if self.match(TokenType.FSTRING):
+            self.advance()
+            return FStringLiteral(parts=token.value, line=token.line, column=token.column)
         
         if self.match(TokenType.TRUE):
             self.advance()
@@ -653,7 +928,7 @@ class Parser:
             return self.parse_list_literal()
         
         if self.match(TokenType.LBRACE):
-            return self.parse_dict_literal()
+            return self.parse_brace_literal()
         
         if self.match(TokenType.LPAREN):
             self.advance()
@@ -689,12 +964,12 @@ class Parser:
         
         parameters = []
         if not self.match(TokenType.PIPE):
-            param = self.expect(TokenType.IDENTIFIER)
-            parameters.append(param.value)
+            param = self.parse_lambda_parameter()
+            parameters.append(param)
             while self.match(TokenType.COMMA):
                 self.advance()
-                param = self.expect(TokenType.IDENTIFIER)
-                parameters.append(param.value)
+                param = self.parse_lambda_parameter()
+                parameters.append(param)
         
         self.expect(TokenType.PIPE)
         body = self.parse_expression()
@@ -705,6 +980,17 @@ class Parser:
             line=token.line,
             column=token.column
         )
+    
+    def parse_lambda_parameter(self) -> Union[str, Parameter]:
+        name_token = self.expect(TokenType.IDENTIFIER)
+        name = name_token.value
+        
+        if self.match(TokenType.ASSIGN):
+            self.advance()
+            default_value = self.parse_or_expression()
+            return Parameter(name=name, default_value=default_value)
+        
+        return name
     
     def parse_list_literal(self):
         token = self.advance()
@@ -755,18 +1041,48 @@ class Parser:
         
         return ListLiteral(elements=elements, line=token.line, column=token.column)
     
-    def parse_dict_literal(self) -> DictLiteral:
+    def parse_brace_literal(self):
         token = self.advance()
-        pairs = []
         
         self.skip_newlines()
         
-        if not self.match(TokenType.RBRACE):
-            key = self.parse_expression()
-            self.expect(TokenType.COLON)
-            value = self.parse_expression()
-            pairs.append((key, value))
+        if self.match(TokenType.RBRACE):
+            self.advance()
+            return DictLiteral(pairs=[], line=token.line, column=token.column)
+        
+        first_expr = self.parse_expression()
+        self.skip_newlines()
+        
+        if self.match(TokenType.COLON):
+            self.advance()
+            first_value = self.parse_expression()
             self.skip_newlines()
+            
+            if self.match(TokenType.FOR):
+                self.advance()
+                var_token = self.expect(TokenType.IDENTIFIER)
+                self.expect(TokenType.IN)
+                iterable = self.parse_or_expression()
+                
+                condition = None
+                if self.match(TokenType.IF):
+                    self.advance()
+                    condition = self.parse_or_expression()
+                
+                self.skip_newlines()
+                self.expect(TokenType.RBRACE)
+                
+                return DictComprehension(
+                    key_expr=first_expr,
+                    value_expr=first_value,
+                    variable=var_token.value,
+                    iterable=iterable,
+                    condition=condition,
+                    line=token.line,
+                    column=token.column
+                )
+            
+            pairs = [(first_expr, first_value)]
             
             while self.match(TokenType.COMMA):
                 self.advance()
@@ -778,7 +1094,42 @@ class Parser:
                 value = self.parse_expression()
                 pairs.append((key, value))
                 self.skip_newlines()
+            
+            self.expect(TokenType.RBRACE)
+            return DictLiteral(pairs=pairs, line=token.line, column=token.column)
+        
+        if self.match(TokenType.FOR):
+            self.advance()
+            var_token = self.expect(TokenType.IDENTIFIER)
+            self.expect(TokenType.IN)
+            iterable = self.parse_or_expression()
+            
+            condition = None
+            if self.match(TokenType.IF):
+                self.advance()
+                condition = self.parse_or_expression()
+            
+            self.skip_newlines()
+            self.expect(TokenType.RBRACE)
+            
+            return SetComprehension(
+                expression=first_expr,
+                variable=var_token.value,
+                iterable=iterable,
+                condition=condition,
+                line=token.line,
+                column=token.column
+            )
+        
+        elements = [first_expr]
+        
+        while self.match(TokenType.COMMA):
+            self.advance()
+            self.skip_newlines()
+            if self.match(TokenType.RBRACE):
+                break
+            elements.append(self.parse_expression())
+            self.skip_newlines()
         
         self.expect(TokenType.RBRACE)
-        
-        return DictLiteral(pairs=pairs, line=token.line, column=token.column)
+        return SetLiteral(elements=elements, line=token.line, column=token.column)

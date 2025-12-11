@@ -2,7 +2,7 @@
 Lexer for PyLite language - tokenizes source code into tokens
 """
 import re
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from .tokens import Token, TokenType, KEYWORDS
 
 
@@ -74,7 +74,7 @@ class Lexer:
                 if self.current_char in escape_chars:
                     value += escape_chars[self.current_char]
                 else:
-                    value += self.current_char
+                    value += self.current_char if self.current_char else ''
                 self.advance()
             else:
                 value += self.current_char
@@ -85,6 +85,81 @@ class Lexer:
         
         self.advance()
         return Token(TokenType.STRING, value, start_line, start_column)
+    
+    def read_fstring(self) -> Token:
+        start_line = self.line
+        start_column = self.column
+        self.advance()
+        
+        if self.current_char not in '"\'':
+            raise LexerError("Expected string after 'f'", start_line, start_column)
+        
+        quote_char = self.current_char
+        self.advance()
+        
+        parts: List[Tuple[str, any]] = []
+        current_text = ""
+        
+        while self.current_char is not None and self.current_char != quote_char:
+            if self.current_char == '{':
+                if self.peek() == '{':
+                    current_text += '{'
+                    self.advance()
+                    self.advance()
+                else:
+                    if current_text:
+                        parts.append(('text', current_text))
+                        current_text = ""
+                    self.advance()
+                    expr = ""
+                    brace_count = 1
+                    while self.current_char is not None and brace_count > 0:
+                        if self.current_char == '{':
+                            brace_count += 1
+                        elif self.current_char == '}':
+                            brace_count -= 1
+                            if brace_count == 0:
+                                break
+                        expr += self.current_char
+                        self.advance()
+                    if self.current_char != '}':
+                        raise LexerError("Unterminated f-string expression", start_line, start_column)
+                    self.advance()
+                    parts.append(('expr', expr.strip()))
+            elif self.current_char == '}':
+                if self.peek() == '}':
+                    current_text += '}'
+                    self.advance()
+                    self.advance()
+                else:
+                    raise LexerError("Single '}' in f-string", start_line, start_column)
+            elif self.current_char == '\\':
+                self.advance()
+                escape_chars = {
+                    'n': '\n',
+                    't': '\t',
+                    'r': '\r',
+                    '\\': '\\',
+                    '"': '"',
+                    "'": "'"
+                }
+                if self.current_char in escape_chars:
+                    current_text += escape_chars[self.current_char]
+                else:
+                    current_text += self.current_char if self.current_char else ''
+                self.advance()
+            else:
+                current_text += self.current_char
+                self.advance()
+        
+        if self.current_char is None:
+            raise LexerError("Unterminated f-string", start_line, start_column)
+        
+        if current_text:
+            parts.append(('text', current_text))
+        
+        self.advance()
+        return Token(TokenType.FSTRING, parts, start_line, start_column)
     
     def read_number(self) -> Token:
         start_line = self.line
@@ -115,6 +190,11 @@ class Lexer:
         while self.current_char is not None and (self.current_char.isalnum() or self.current_char == '_'):
             value += self.current_char
             self.advance()
+        
+        if value == 'f' and self.current_char in '"\'':
+            self.pos -= 1
+            self.column -= 1
+            return self.read_fstring()
         
         token_type = KEYWORDS.get(value, TokenType.IDENTIFIER)
         return Token(token_type, value, start_line, start_column)
@@ -245,6 +325,15 @@ class Lexer:
                     self.tokens.append(self.make_token(TokenType.GT, '>'))
                 continue
             
+            if self.current_char == ':':
+                if self.peek() == '=':
+                    self.advance()
+                    self.tokens.append(Token(TokenType.WALRUS, ':=', start_line, start_column))
+                    self.advance()
+                else:
+                    self.tokens.append(self.make_token(TokenType.COLON, ':'))
+                continue
+            
             if self.current_char == '(':
                 self.tokens.append(self.make_token(TokenType.LPAREN, '('))
                 continue
@@ -273,10 +362,6 @@ class Lexer:
                 self.tokens.append(self.make_token(TokenType.COMMA, ','))
                 continue
             
-            if self.current_char == ':':
-                self.tokens.append(self.make_token(TokenType.COLON, ':'))
-                continue
-            
             if self.current_char == ';':
                 self.tokens.append(self.make_token(TokenType.SEMICOLON, ';'))
                 continue
@@ -287,6 +372,10 @@ class Lexer:
             
             if self.current_char == '|':
                 self.tokens.append(self.make_token(TokenType.PIPE, '|'))
+                continue
+            
+            if self.current_char == '@':
+                self.tokens.append(self.make_token(TokenType.AT, '@'))
                 continue
             
             raise LexerError(f"Unexpected character '{self.current_char}'", self.line, self.column)

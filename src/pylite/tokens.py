@@ -10,6 +10,7 @@ class TokenType(Enum):
     INTEGER = auto()
     FLOAT = auto()
     STRING = auto()
+    FSTRING = auto()
     BOOLEAN = auto()
     IDENTIFIER = auto()
     
@@ -46,6 +47,13 @@ class TokenType(Enum):
     RANGE = auto()
     LEN = auto()
     
+    MATCH = auto()
+    CASE = auto()
+    WITH = auto()
+    ASYNC = auto()
+    AWAIT = auto()
+    DEFAULT = auto()
+    
     PLUS = auto()
     MINUS = auto()
     MULTIPLY = auto()
@@ -59,6 +67,7 @@ class TokenType(Enum):
     MINUS_ASSIGN = auto()
     MULTIPLY_ASSIGN = auto()
     DIVIDE_ASSIGN = auto()
+    WALRUS = auto()
     
     EQ = auto()
     NEQ = auto()
@@ -79,6 +88,8 @@ class TokenType(Enum):
     DOT = auto()
     ARROW = auto()
     PIPE = auto()
+    AT = auto()
+    UNDERSCORE = auto()
     
     NEWLINE = auto()
     EOF = auto()
@@ -130,4 +141,10 @@ KEYWORDS = {
     "lambda": TokenType.LAMBDA,
     "range": TokenType.RANGE,
     "len": TokenType.LEN,
+    "match": TokenType.MATCH,
+    "case": TokenType.CASE,
+    "with": TokenType.WITH,
+    "async": TokenType.ASYNC,
+    "await": TokenType.AWAIT,
+    "default": TokenType.DEFAULT,
 }
