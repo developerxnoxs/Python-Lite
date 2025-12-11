@@ -285,6 +285,10 @@ class Lexer:
                 self.tokens.append(self.make_token(TokenType.DOT, '.'))
                 continue
             
+            if self.current_char == '|':
+                self.tokens.append(self.make_token(TokenType.PIPE, '|'))
+                continue
+            
             raise LexerError(f"Unexpected character '{self.current_char}'", self.line, self.column)
         
         self.tokens.append(Token(TokenType.EOF, None, self.line, self.column))

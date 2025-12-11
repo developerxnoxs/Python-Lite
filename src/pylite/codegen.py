@@ -255,3 +255,70 @@ class CodeGenerator:
             if node.alias:
                 return f"{self.indent()}import {node.module} as {node.alias}"
             return f"{self.indent()}import {node.module}"
+    
+    def gen_TryStatement(self, node: TryStatement) -> str:
+        lines = []
+        
+        lines.append(f"{self.indent()}try:")
+        
+        self.indent_level += 1
+        if not node.try_body:
+            lines.append(f"{self.indent()}pass")
+        else:
+            for stmt in node.try_body:
+                code = self.generate(stmt)
+                if code:
+                    lines.append(code)
+        self.indent_level -= 1
+        
+        if node.except_body:
+            if node.except_type and node.except_var:
+                lines.append(f"{self.indent()}except {node.except_type} as {node.except_var}:")
+            elif node.except_type:
+                lines.append(f"{self.indent()}except {node.except_type}:")
+            else:
+                lines.append(f"{self.indent()}except:")
+            
+            self.indent_level += 1
+            for stmt in node.except_body:
+                code = self.generate(stmt)
+                if code:
+                    lines.append(code)
+            self.indent_level -= 1
+        
+        if node.finally_body:
+            lines.append(f"{self.indent()}finally:")
+            self.indent_level += 1
+            for stmt in node.finally_body:
+                code = self.generate(stmt)
+                if code:
+                    lines.append(code)
+            self.indent_level -= 1
+        
+        return "\n".join(lines)
+    
+    def gen_RaiseStatement(self, node: RaiseStatement) -> str:
+        if node.exception is not None:
+            exception = self.generate(node.exception)
+            return f"{self.indent()}raise {exception}"
+        return f"{self.indent()}raise"
+    
+    def gen_LambdaExpression(self, node: LambdaExpression) -> str:
+        params = ", ".join(node.parameters)
+        body = self.generate(node.body)
+        return f"lambda {params}: {body}"
+    
+    def gen_ListComprehension(self, node: ListComprehension) -> str:
+        expr = self.generate(node.expression)
+        iterable = self.generate(node.iterable)
+        
+        if node.condition is not None:
+            condition = self.generate(node.condition)
+            return f"[{expr} for {node.variable} in {iterable} if {condition}]"
+        return f"[{expr} for {node.variable} in {iterable}]"
+    
+    def gen_TernaryExpression(self, node: TernaryExpression) -> str:
+        condition = self.generate(node.condition)
+        true_value = self.generate(node.true_value)
+        false_value = self.generate(node.false_value)
+        return f"({true_value} if {condition} else {false_value})"

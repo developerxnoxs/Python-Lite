@@ -173,3 +173,77 @@ class ImportStatement(Statement):
     names: List[str] = field(default_factory=list)
     alias: Optional[str] = None
     from_import: bool = False
+
+
+@dataclass
+class TryStatement(Statement):
+    try_body: List['Statement'] = field(default_factory=list)
+    except_body: List['Statement'] = field(default_factory=list)
+    except_var: Optional[str] = None
+    except_type: Optional[str] = None
+    finally_body: List['Statement'] = field(default_factory=list)
+
+
+@dataclass
+class RaiseStatement(Statement):
+    exception: Optional['Expression'] = None
+
+
+@dataclass
+class LambdaExpression(Expression):
+    parameters: List[str] = field(default_factory=list)
+    body: Optional['Expression'] = None
+
+
+@dataclass
+class ListComprehension(Expression):
+    expression: Optional['Expression'] = None
+    variable: str = ""
+    iterable: Optional['Expression'] = None
+    condition: Optional['Expression'] = None
+
+
+@dataclass
+class DictComprehension(Expression):
+    key_expr: Optional['Expression'] = None
+    value_expr: Optional['Expression'] = None
+    variable: str = ""
+    iterable: Optional['Expression'] = None
+    condition: Optional['Expression'] = None
+
+
+@dataclass
+class TypedVariable(Statement):
+    name: str = ""
+    type_annotation: str = ""
+    value: Optional['Expression'] = None
+    is_const: bool = False
+
+
+@dataclass
+class TypedParameter:
+    name: str = ""
+    type_annotation: Optional[str] = None
+    default_value: Optional['Expression'] = None
+
+
+@dataclass
+class RangeExpression(Expression):
+    start: Optional['Expression'] = None
+    end: Optional['Expression'] = None
+    step: Optional['Expression'] = None
+
+
+@dataclass
+class SliceExpression(Expression):
+    object: Optional['Expression'] = None
+    start: Optional['Expression'] = None
+    end: Optional['Expression'] = None
+    step: Optional['Expression'] = None
+
+
+@dataclass
+class TernaryExpression(Expression):
+    condition: Optional['Expression'] = None
+    true_value: Optional['Expression'] = None
+    false_value: Optional['Expression'] = None

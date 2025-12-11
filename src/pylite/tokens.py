@@ -38,6 +38,13 @@ class TokenType(Enum):
     IMPORT = auto()
     FROM = auto()
     AS = auto()
+    TRY = auto()
+    EXCEPT = auto()
+    FINALLY = auto()
+    RAISE = auto()
+    LAMBDA = auto()
+    RANGE = auto()
+    LEN = auto()
     
     PLUS = auto()
     MINUS = auto()
@@ -71,6 +78,7 @@ class TokenType(Enum):
     SEMICOLON = auto()
     DOT = auto()
     ARROW = auto()
+    PIPE = auto()
     
     NEWLINE = auto()
     EOF = auto()
@@ -115,4 +123,11 @@ KEYWORDS = {
     "import": TokenType.IMPORT,
     "from": TokenType.FROM,
     "as": TokenType.AS,
+    "try": TokenType.TRY,
+    "except": TokenType.EXCEPT,
+    "finally": TokenType.FINALLY,
+    "raise": TokenType.RAISE,
+    "lambda": TokenType.LAMBDA,
+    "range": TokenType.RANGE,
+    "len": TokenType.LEN,
 }
