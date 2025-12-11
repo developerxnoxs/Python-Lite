@@ -4,8 +4,8 @@
 PyLite adalah bahasa pemrograman baru yang dikompilasi (transpile) ke Python. Konsepnya mirip dengan TypeScript yang dikompilasi ke JavaScript menggunakan tsc. Tujuannya adalah memudahkan developer menulis kode Python dengan sintaks yang lebih efisien dan mudah dibaca.
 
 ## Current State
-- **Status**: MVP Complete
-- **Version**: 1.0.0
+- **Status**: MVP Complete + Advanced Features
+- **Version**: 1.1.0
 
 ## Project Architecture
 
@@ -29,7 +29,8 @@ PyLite adalah bahasa pemrograman baru yang dikompilasi (transpile) ke Python. Ko
 │   ├── control_flow.pl
 │   ├── data_structures.pl
 │   ├── classes.pl
-│   └── comprehensive.pl
+│   ├── comprehensive.pl
+│   └── advanced.pl         # Lambda, list comp, try-except
 └── replit.md              # Project documentation
 ```
 
@@ -55,6 +56,13 @@ fn add(a, b) {
 }
 ```
 
+### Lambda Expressions
+```
+let double = |x| x * 2
+let add = |a, b| a + b
+let square = |n| n ** 2
+```
+
 ### Control Flow
 ```
 if condition {
@@ -71,6 +79,34 @@ for item in list {
 
 while condition {
     # ...
+}
+```
+
+### Ternary Expressions
+```
+let status = "adult" if age >= 18 else "minor"
+```
+
+### List Comprehensions
+```
+let squares = [x ** 2 for x in [1, 2, 3, 4, 5]]
+let evens = [x for x in range(10) if x % 2 == 0]
+```
+
+### Try-Except-Finally
+```
+try {
+    let result = risky_operation()
+} except {
+    print("Error occurred")
+} finally {
+    cleanup()
+}
+
+try {
+    let x = int("abc")
+} except ValueError as e {
+    print("Invalid value:", e)
 }
 ```
 
@@ -105,11 +141,26 @@ python main.py --repl
 
 # Direct code
 python main.py -c "let x = 10; print(x)"
+
+# Watch mode (auto-recompile on changes)
+python main.py input.pl -w
 ```
+
+## Security Features
+- Safe execution context with restricted built-ins
+- Dangerous operations (eval, exec, open, __import__) are blocked
+- Classes and inheritance work within the safe sandbox
 
 ## Recent Changes
 - 2024-12-11: Initial MVP release with lexer, parser, code generator, and CLI
-- All core features working: variables, functions, classes, control flow, data structures
+- 2024-12-11: Added advanced features:
+  - Lambda expressions: `|x| x * 2`
+  - List comprehensions: `[x for x in items if condition]`
+  - Ternary expressions: `a if condition else b`
+  - Try-except-finally blocks
+  - Raise statements
+  - Extended safe built-ins for class creation
+  - Watch mode for auto-recompile
 
 ## Known Limitations (Future Enhancements)
 - `new` keyword is syntactic sugar (translates directly to class instantiation)
